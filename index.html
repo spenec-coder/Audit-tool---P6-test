@@ -1,0 +1,775 @@
+
+import { useState, useRef, useEffect } from "react";
+import { RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } from "recharts";
+
+const NAVY = "#0f1f3d", BLUE = "#1e3a5f", ACC = "#2563eb";
+const GN = "#16a34a", WN = "#f59e0b", RD = "#dc2626";
+const RC = { "—": "#94a3b8", Low: GN, Medium: WN, High: RD };
+const GRADE_COLOR = { A: GN, B: WN, C: RD, "—": "#94a3b8" };
+
+function rC(r) {
+  if (r == null || r === "N/A") return "#94a3b8";
+  return r <= 4 ? RD : r <= 6 ? WN : GN;
+}
+function euGrade(pct) {
+  if (pct == null) return "—";
+  return pct >= 90 ? "A" : pct >= 80 ? "B" : "C";
+}
+
+const P6 = [
+  { id: "p6_1", code: "P6.1", name: "Process Inputs", qs: [
+    { n: "6.1.1", t: "Has the project been transferred from development to serial production and is a reliable start guaranteed?" },
+    { n: "6.1.2", t: "Are the necessary quantities/production batch sizes of incoming materials available at the agreed time and at the right location?" },
+    { n: "6.1.3", t: "Are incoming materials stored appropriately and are means of transport/packing facilities suitable for the special characteristics of the incoming materials?" },
+    { n: "6.1.4", t: "Are the necessary identifications/records/releases available and allocated appropriately to the incoming materials?" },
+    { n: "6.1.5", sp: true, t: "Are changes to the product or process made during serial production tracked and documented?" },
+  ]},
+  { id: "p6_2", code: "P6.2", name: "Work Content / Process Sequence", qs: [
+    { n: "6.2.1", t: "Are the specifications of the control plan complete and have they been effectively implemented?" },
+    { n: "6.2.2", sp: true, t: "Is there a defined restart process for manufacturing processes?" },
+    { n: "6.2.3", sp: true, t: "Are special characteristics managed in production?" },
+    { n: "6.2.4", sp: true, t: "Are non-released and/or defective parts managed?" },
+    { n: "6.2.5", t: "Is the flow of materials and parts secured against mixing/wrong items?" },
+  ]},
+  { id: "p6_3", code: "P6.3", name: "Personnel Resources", qs: [
+    { n: "6.3.1", sp: true, t: "Are the employees able to fulfil their given tasks?" },
+    { n: "6.3.2", t: "Do the employees know their responsibilities and authority in monitoring product and process quality?" },
+    { n: "6.3.3", t: "Are the necessary personnel resources available?" },
+  ]},
+  { id: "p6_4", code: "P6.4", name: "Material Resources", qs: [
+    { n: "6.4.1", sp: true, t: "Can the product-specific requirements from the customer be met with the manufacturing equipment?" },
+    { n: "6.4.2", t: "Is the maintenance of manufacturing equipment and tools controlled?" },
+    { n: "6.4.3", sp: true, t: "Can quality requirements be effectively monitored with the measurement and testing facilities in use?" },
+    { n: "6.4.4", t: "Are the work and inspection stations appropriate for the needs?" },
+    { n: "6.4.5", t: "Are tools, equipment and test facilities stored properly?" },
+  ]},
+  { id: "p6_5", code: "P6.5", name: "Process Effectiveness", qs: [
+    { n: "6.5.1", t: "Are there targets set for the manufacturing process?" },
+    { n: "6.5.2", t: "Is quality and process data collected in a way that allows analysis?" },
+    { n: "6.5.3", sp: true, t: "In case of deviations from product and process requirements, are causes analyzed and corrective actions checked for effectiveness?" },
+    { n: "6.5.4", t: "Are processes and products audited regularly?" },
+  ]},
+  { id: "p6_6", code: "P6.6", name: "Process Output / Result", qs: [
+    { n: "6.6.1", t: "Do the quantities/production batch sizes match needs and are they systematically directed to the next process step?" },
+    { n: "6.6.2", t: "Are products/components stored in an appropriate manner and are transport facilities/packing suitable for the special characteristics of products/components?" },
+    { n: "6.6.3", t: "Are the necessary records/releases documented?" },
+    { n: "6.6.4", sp: true, t: "Are customer requirements met at the delivery of the final product?" },
+  ]},
+];
+
+const REF = {
+  p6_1: [
+    { min: ["Project transfer carried out; unresolved issues followed up and implemented on schedule.", "Responsibilities for the entire handover process are regulated and acknowledged.", "Complete production process and product release including required documentation before first production shipment.", "Measures are taken to secure the launch of production.", "Process for further development of process/product FMEA is defined and regulated.", "Tools, test and measurement equipment are available in the necessary quantities."], ex: ["SOP approval documentation", "PPAP / PPA customer approval records", "Series launch gate review with checklist", "Open issue list (OIL) with owners and target dates", "Run at Rate (R@R) confirmation results"] },
+    { min: ["Production quantities and batch sizes aligned with valid customer call-offs and forecasts.", "Material replenishment and line-feeding system established and functioning.", "Bottleneck identification and management process in place.", "Buffer/safety stock levels defined and maintained.", "Shortage early-warning process established and acted upon."], ex: ["Kanban / pull system boards at the line", "ERP/MES material availability reports", "Line-feeding schedules / milk-run routes", "Daily parts consumption and stock monitoring"] },
+    { min: ["Packaging requirements consistently taken into account and implemented.", "Suitable transport units protect products from damage and contamination.", "Store areas, workstations and containers appropriate for required cleanliness.", "Cleaning cycles are defined and monitored.", "Storage times and use-by dates for special materials monitored."], ex: ["Packaging specification sheets (VDA packaging guidelines)", "Defined storage zones with FIFO markers", "Humidity and temperature monitoring for sensitive components", "Handling instructions for ESD-sensitive or corrosion-prone parts"] },
+    { min: ["Released incoming materials are clearly identified and recognizable.", "Release status identifiable; identification on bundles/batches/load carriers defined.", "Only released materials forwarded to production or next process stage.", "Traceability of produced units ensured within a reasonable framework.", "Customer and legal/regulatory requirements taken into account."], ex: ["Color-coded label system (green = released, red = blocked)", "Barcode or RFID scanning at goods receipt", "Batch/lot record system linked to production orders", "Traceability matrix from raw material lot to finished product"] },
+    { min: ["Change management process established for all product and process changes.", "Customer approval obtained before implementing changes affecting product characteristics.", "All changes documented with effective date, scope and responsible persons.", "Impact assessment covers all affected documents (FMEA, control plan, WI)."], ex: ["Engineering Change Request (ECR/ECN) forms", "Change log / change register", "Customer Change Notification (CCN) records", "Updated FMEA, control plan and WI after change"] },
+  ],
+  p6_2: [
+    { min: ["Control plan is current, approved and reflects the actual production process.", "All characteristics from the control plan are implemented at the workstation.", "Work instructions derived from the control plan and available at point of use.", "Inspection frequency, sample sizes and measurement methods followed as specified.", "Reaction plan followed when deviations occur."], ex: ["Control plan at workstation or accessible via MES", "Process monitoring charts (SPC)", "Inspection log and data collection sheets", "Operator sign-off after inspection activities"] },
+    { min: ["Procedure defined for production restart after planned and unplanned interruptions.", "Release criteria for restart (first-off inspection) clearly defined.", "Responsibility for restart release clearly assigned.", "Critical parameters verified before and after restart.", "Restart event documented and traceable."], ex: ["Changeover and startup checklists", "First-piece inspection (FPI) protocol and records", "Re-release documentation after machine breakdown", "Production restart log with sign-off"] },
+    { min: ["All special characteristics (CC, SC) identified in current production documents.", "Appropriate monitoring methods implemented (SPC, 100% inspection, poka-yoke).", "Process stability and capability demonstrated for all special characteristics.", "Reaction plan defined and followed for out-of-control conditions.", "Operators trained and certified for SC operations."], ex: ["SPC charts for critical characteristics", "Poka-yoke devices for safety-critical features", "Cpk ≥ 1.67 (new tooling) reports", "Control plan with SC/CC clearly flagged"] },
+    { min: ["Non-conforming parts clearly identified and physically segregated immediately.", "Locked/controlled quarantine area or red bin used.", "Disposition decision process clearly defined.", "Authority for release decisions on non-conforming material defined.", "Rework instructions available; re-inspection required after rework."], ex: ["Red bins/containers with lock or label at each station", "Non-conformance tags (NCT)", "Dedicated quarantine cage", "MRB (Material Review Board) procedure"] },
+    { min: ["Risk of mixing and wrong-part usage assessed and documented.", "Error-proofing devices prevent use of incorrect parts where applicable.", "Part identification and verification steps defined in work instructions.", "FIFO principle maintained.", "Verification performed after changeover."], ex: ["Part recognition systems (camera, laser, RFID)", "MES-enforced process sequence", "Color coding and part number verification", "Poka-yoke fixtures at assembly stations"] },
+  ],
+  p6_4: [
+    { min: ["Capability verified for all critical characteristics (Cm/Cmk ≥ 1.67).", "Equipment validated for customer-specific product and process requirements.", "Capability re-verified after major repairs or modifications.", "Customer-specific equipment requirements fulfilled."], ex: ["Machine capability studies (Cm, Cmk, Cp, Cpk reports)", "Tool/fixture approval records", "PPAP / PPA documentation", "Re-validation reports after changes"] },
+    { min: ["Preventive maintenance plan established with defined intervals.", "Maintenance activities performed and documented on schedule.", "Critical spare parts identified and stocked.", "Maintenance backlog monitored.", "Breakdown response process defined."], ex: ["PM schedule in CMMS", "Equipment maintenance log books", "OEE tracking", "Critical spare parts inventory"] },
+    { min: ["Measuring equipment suitable for the required task (resolution, accuracy).", "MSA / Gage R&R performed for critical measurement characteristics.", "Calibration current; status visible at point of use.", "Equipment available and accessible at point of use.", "Customer-specific MSA requirements fulfilled."], ex: ["Calibration records and calibration plan", "Gage R&R results (≤10% acceptable)", "Calibration status labels on all equipment", "Measurement equipment inventory with intervals"] },
+    { min: ["Workstations ergonomically designed and suited to the work.", "Sufficient lighting, space and accessibility at inspection stations.", "Required tools and aids available (shadow boards, tool holders).", "5S / 6S standards implemented and audited."], ex: ["Workstation layout drawings / ergonomic assessments", "5S audit scores with improvement actions", "Shadow boards and visual management", "Lux measurements at inspection stations"] },
+    { min: ["Defined, labeled storage locations for all tools, equipment and test facilities.", "Storage protects equipment from damage, contamination and unauthorized use.", "Tool condition checked before use and upon return.", "Tool inventory managed and audited."], ex: ["Tool crib / toolroom management system", "Tool tracking (barcode or RFID)", "Shadow boards for frequently used tools", "Tool life monitoring for cutting/forming tools"] },
+  ],
+};
+
+const RATINGS = [0, 4, 6, 8, 10];
+const RISKS = ["—", "Low", "Medium", "High"];
+
+// ── Calculation helpers ────────────────────────────────────────────────────
+function calcEUDetails(id, ans) {
+  const el = P6.find(e => e.id === id);
+  let points = 0, maxPoints = 0, ratedCount = 0, naCount = 0;
+  el.qs.forEach((q, i) => {
+    const r = ans[`${id}_${i}`]?.rating;
+    if (r === "N/A") naCount++;
+    else if (r != null) { points += r; maxPoints += 10; ratedCount++; }
+  });
+  return { questions: el.qs.length, ratedCount, naCount, notRated: el.qs.length - ratedCount - naCount, points, maxPoints, euPct: maxPoints > 0 ? Math.round(points / maxPoints * 100) : null };
+}
+
+function getClassification(ep6, euArr, ans) {
+  if (ep6 == null) return { grade: "—", color: "#94a3b8", rules: [] };
+  let grade = ep6 >= 90 ? "A" : ep6 >= 80 ? "B" : "C";
+  const rules = [];
+  const allQ = P6.flatMap(el => el.qs.map((q, i) => ({ r: ans[`${el.id}_${i}`]?.rating, sp: q.sp })));
+  const anyZero = allQ.some(q => q.r === 0);
+  const starFour = allQ.some(q => q.sp && q.r === 4);
+  const starZero = allQ.some(q => q.sp && q.r === 0);
+  const u80 = euArr.filter(d => d.euPct != null && d.euPct < 80);
+  const u70 = euArr.filter(d => d.euPct != null && d.euPct < 70);
+  rules.push({ rule: "Sub-element EU < 80% (A → B)", applies: u80.length > 0, detail: u80.map(d => `${d.eu}: ${d.euPct}%`).join(", ") || "—", type: "AB" });
+  rules.push({ rule: "*-question rated 4 pts (A → B)", applies: starFour, detail: starFour ? "Yes" : "—", type: "AB" });
+  rules.push({ rule: "Any question rated 0 pts (A → B)", applies: anyZero, detail: anyZero ? "Yes" : "—", type: "AB" });
+  rules.push({ rule: "Sub-element EU < 70% (→ C)", applies: u70.length > 0, detail: u70.map(d => `${d.eu}: ${d.euPct}%`).join(", ") || "—", type: "C" });
+  rules.push({ rule: "*-question rated 0 pts (→ C)", applies: starZero, detail: starZero ? "Yes" : "—", type: "C" });
+  if (grade === "A" && (u80.length || starFour || anyZero)) grade = "B";
+  if (u70.length || starZero) grade = "C";
+  return { grade, color: GRADE_COLOR[grade], rules };
+}
+
+// ── Sub-components ─────────────────────────────────────────────────────────
+function Badge({ id, cx, cy, sc }) {
+  const s = sc[id];
+  if (s == null) return null;
+  return (
+    <>
+      <circle cx={cx} cy={cy} r={10} fill={rC(s)} stroke="white" strokeWidth="1.5" />
+      <text x={cx} y={cy + 4} textAnchor="middle" fill="white" fontSize={9} fontWeight="700">{s}</text>
+    </>
+  );
+}
+
+function TurtleBox({ id, x, y, w, h, label, code, bx, by, active, onSelect, sc }) {
+  const isA = active === id;
+  return (
+    <g cursor="pointer" onClick={() => onSelect(id)}>
+      <rect x={x} y={y} width={w} height={h} rx={7} fill={isA ? ACC : BLUE} stroke={isA ? "#93c5fd" : "#2d4a7a"} strokeWidth={isA ? 2 : 1} />
+      <text x={x + w / 2} y={y + h / 2 - 7} textAnchor="middle" fill="white" fontSize={10} fontWeight="700">{code}</text>
+      <text x={x + w / 2} y={y + h / 2 + 8} textAnchor="middle" fill="#93c5fd" fontSize={9}>{label}</text>
+      <Badge id={id} cx={bx != null ? bx : x + w} cy={by != null ? by : y} sc={sc} />
+    </g>
+  );
+}
+
+function TurtleSVG({ active, onSelect, ans }) {
+  const sc = {};
+  P6.forEach(e => {
+    const d = calcEUDetails(e.id, ans);
+    sc[e.id] = d.maxPoints > 0 ? Math.round(d.points / d.ratedCount) : null;
+  });
+  return (
+    <svg viewBox="0 0 540 295" style={{ width: "100%", maxHeight: 265 }}>
+      <line x1="178" y1="100" x2="222" y2="128" stroke="#2d4a7a" strokeWidth="1.5" />
+      <line x1="362" y1="100" x2="318" y2="128" stroke="#2d4a7a" strokeWidth="1.5" />
+      <line x1="270" y1="225" x2="270" y2="211" stroke="#2d4a7a" strokeWidth="1.5" />
+      <g cursor="pointer" onClick={() => onSelect("p6_2")}>
+        <ellipse cx={270} cy={155} rx={88} ry={56} fill={active === "p6_2" ? ACC : NAVY} stroke={active === "p6_2" ? "#93c5fd" : "#2d4a7a"} strokeWidth={active === "p6_2" ? 2.5 : 1.5} />
+        <ellipse cx={270} cy={155} rx={60} ry={36} fill="none" stroke={active === "p6_2" ? "#60a5fa" : "#1e3a5f"} strokeWidth="1" opacity="0.5" />
+        <text x={270} y={150} textAnchor="middle" fill="white" fontSize={11} fontWeight="800">P6.2</text>
+        <text x={270} y={166} textAnchor="middle" fill="#93c5fd" fontSize={8.5}>Work Content / Process Seq.</text>
+        <Badge id="p6_2" cx={338} cy={108} sc={sc} />
+      </g>
+      <TurtleBox id="p6_3" x={60} y={52} w={118} h={50} label="Personnel" code="P6.3" bx={178} by={52} active={active} onSelect={onSelect} sc={sc} />
+      <TurtleBox id="p6_4" x={362} y={52} w={118} h={50} label="Material Resources" code="P6.4" bx={480} by={52} active={active} onSelect={onSelect} sc={sc} />
+      <TurtleBox id="p6_5" x={195} y={225} w={150} h={50} label="Process Effectiveness" code="P6.5" bx={345} by={225} active={active} onSelect={onSelect} sc={sc} />
+      <g cursor="pointer" onClick={() => onSelect("p6_1")}>
+        <polygon points="8,132 8,168 160,168 178,150 160,132" fill={active === "p6_1" ? ACC : BLUE} stroke={active === "p6_1" ? "#93c5fd" : "#2d4a7a"} strokeWidth={active === "p6_1" ? 2 : 1} />
+        <text x="84" y="147" textAnchor="middle" fill="white" fontSize={10} fontWeight="700">P6.1</text>
+        <text x="84" y="162" textAnchor="middle" fill="#93c5fd" fontSize={9}>Process Inputs</text>
+        <Badge id="p6_1" cx={12} cy={134} sc={sc} />
+      </g>
+      <g cursor="pointer" onClick={() => onSelect("p6_6")}>
+        <polygon points="362,132 362,168 522,168 538,150 522,132" fill={active === "p6_6" ? ACC : BLUE} stroke={active === "p6_6" ? "#93c5fd" : "#2d4a7a"} strokeWidth={active === "p6_6" ? 2 : 1} />
+        <text x="448" y="147" textAnchor="middle" fill="white" fontSize={10} fontWeight="700">P6.6</text>
+        <text x="448" y="162" textAnchor="middle" fill="#93c5fd" fontSize={9}>Process Output</text>
+        <Badge id="p6_6" cx={534} cy={134} sc={sc} />
+      </g>
+      <text x={270} y={20} textAnchor="middle" fill="#334155" fontSize={9}>RESOURCES (Personnel · Equipment)</text>
+      <text x={270} y={288} textAnchor="middle" fill="#334155" fontSize={9}>PROCESS EFFECTIVENESS</text>
+      <text x={36} y={20} textAnchor="middle" fill="#475569" fontSize={8}>INPUT</text>
+      <text x={504} y={20} textAnchor="middle" fill="#475569" fontSize={8}>OUTPUT</text>
+    </svg>
+  );
+}
+
+function Tooltip({ tip, onEnter, onLeave }) {
+  if (!tip) return null;
+  return (
+    <div onMouseEnter={onEnter} onMouseLeave={onLeave}
+      style={{ position: "fixed", left: tip.x, top: tip.y, width: 310, maxHeight: 420, overflowY: "auto", background: "#0f1f3d", border: "1px solid #2d4a7a", borderRadius: 10, padding: 14, zIndex: 9999, boxShadow: "0 8px 32px rgba(0,0,0,0.6)" }}>
+      <div style={{ fontSize: 10, color: ACC, fontWeight: 700, marginBottom: 10, textTransform: "uppercase", letterSpacing: 0.5 }}>{tip.qn} — Assessment Reference</div>
+      <div style={{ fontSize: 10, color: WN, fontWeight: 700, marginBottom: 6, textTransform: "uppercase" }}>Minimum Requirements</div>
+      {tip.data.min.map((m, i) => (
+        <div key={i} style={{ display: "flex", gap: 6, marginBottom: 5 }}>
+          <span style={{ color: WN, flexShrink: 0, fontSize: 10 }}>•</span>
+          <span style={{ fontSize: 11, color: "#8fa8c4", lineHeight: 1.45 }}>{m}</span>
+        </div>
+      ))}
+      <div style={{ fontSize: 10, color: GN, fontWeight: 700, marginTop: 10, marginBottom: 6, textTransform: "uppercase" }}>Examples for Implementation</div>
+      {tip.data.ex.map((e, i) => (
+        <div key={i} style={{ display: "flex", gap: 6, marginBottom: 5 }}>
+          <span style={{ color: GN, flexShrink: 0, fontSize: 10 }}>→</span>
+          <span style={{ fontSize: 11, color: "#8fa8c4", lineHeight: 1.45 }}>{e}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Report View ────────────────────────────────────────────────────────────
+function ReportView({ info, ans }) {
+  const euArr = P6.map((el, idx) => ({ eu: `EU${idx + 1}`, el, ...calcEUDetails(el.id, ans) }));
+  const totPts = euArr.reduce((s, d) => s + d.points, 0);
+  const totMax = euArr.reduce((s, d) => s + d.maxPoints, 0);
+  const totRated = euArr.reduce((s, d) => s + d.ratedCount, 0);
+  const totNA = euArr.reduce((s, d) => s + d.naCount, 0);
+  const totQ = euArr.reduce((s, d) => s + d.questions, 0);
+  const ep6 = totMax > 0 ? Math.round(totPts / totMax * 100) : null;
+  const cls = getClassification(ep6, euArr, ans);
+
+  const TH = ({ children, w }) => (
+    <th style={{ background: NAVY, color: "white", padding: "6px 10px", fontSize: 11, fontWeight: 700, textAlign: "left", width: w, borderRight: "1px solid #2d4a7a" }}>{children}</th>
+  );
+  const TD = ({ children, center, bold, color }) => (
+    <td style={{ padding: "6px 10px", fontSize: 11, textAlign: center ? "center" : "left", fontWeight: bold ? 700 : 400, color: color || "#1e293b", borderRight: "1px solid #e2e8f0" }}>{children}</td>
+  );
+
+  return (
+    <div id="vda-report" style={{ background: "white", color: "#1e293b", maxWidth: 860, margin: "0 auto" }}>
+
+      {/* ── HEADER ── */}
+      <div style={{ background: NAVY, color: "white", padding: "18px 24px", borderRadius: "8px 8px 0 0", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <div style={{ fontSize: 9, color: "#94a3b8", letterSpacing: 1, textTransform: "uppercase", marginBottom: 4 }}>VDA 6.3 · Process Audit Report</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{info.process || "—"}</div>
+          <div style={{ fontSize: 12, color: "#93c5fd", marginTop: 2 }}>P6 · Series Production Analysis</div>
+        </div>
+        {ep6 != null && (
+          <div style={{ textAlign: "center", background: cls.color, borderRadius: 8, padding: "10px 20px", minWidth: 80 }}>
+            <div style={{ fontSize: 32, fontWeight: 900, color: "white", lineHeight: 1 }}>{cls.grade}</div>
+            <div style={{ fontSize: 12, color: "white", marginTop: 2 }}>{ep6}%</div>
+          </div>
+        )}
+      </div>
+
+      {/* ── AUDIT INFO ── */}
+      <div style={{ background: "#f8fafc", borderLeft: "1px solid #e2e8f0", borderRight: "1px solid #e2e8f0", padding: "12px 24px", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px 0" }}>
+        {[["Auditor", info.auditor], ["Process Owner", info.owner], ["Audit Date", info.date], ["Reference", info.ref]].map(([l, v]) => (
+          <div key={l}>
+            <div style={{ fontSize: 9, color: "#94a3b8", textTransform: "uppercase", letterSpacing: 0.5, fontWeight: 700 }}>{l}</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "#1e293b" }}>{v || "—"}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ border: "1px solid #e2e8f0", borderTop: "none", borderRadius: "0 0 8px 8px", padding: "20px 24px" }}>
+
+        {/* ── CLASSIFICATION ── */}
+        <div style={{ fontSize: 13, fontWeight: 800, color: NAVY, marginBottom: 10, paddingBottom: 6, borderBottom: "2px solid " + NAVY }}>
+          5.5 · Overall Compliance — Process Element P6
+        </div>
+        <div style={{ display: "flex", gap: 16, marginBottom: 20, flexWrap: "wrap" }}>
+          {[["A — Quality Capable", "≥ 90%", GN], ["B — Conditionally Capable", "≥ 80% and < 90%", WN], ["C — Not Capable", "< 80%", RD]].map(([label, range, color]) => (
+            <div key={label} style={{ flex: 1, minWidth: 160, padding: "8px 12px", border: `2px solid ${cls.grade === label[0] ? color : "#e2e8f0"}`, borderRadius: 6, background: cls.grade === label[0] ? color + "15" : "white" }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color }}>{label}</div>
+              <div style={{ fontSize: 10, color: "#64748b" }}>{range}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* ── DOWNGRADING RULES ── */}
+        <div style={{ fontSize: 12, fontWeight: 700, color: NAVY, marginBottom: 8 }}>5.6 · Downgrading Rules</div>
+        <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+          <thead>
+            <tr>
+              <TH>Rule</TH>
+              <TH w={70}>Applies</TH>
+              <TH>Details</TH>
+            </tr>
+          </thead>
+          <tbody>
+            {cls.rules.map((rule, i) => (
+              <tr key={i} style={{ background: i % 2 === 0 ? "#f8fafc" : "white" }}>
+                <TD>{rule.rule}</TD>
+                <TD center bold color={rule.applies ? RD : GN}>{rule.applies ? "YES" : "NO"}</TD>
+                <TD color="#64748b">{rule.detail}</TD>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        {/* ── EU1–EU6 TABLE (page 36 format) ── */}
+        <div style={{ fontSize: 13, fontWeight: 800, color: NAVY, marginBottom: 10, paddingBottom: 6, borderBottom: "2px solid " + NAVY }}>
+          Chapter 6 · P6 Sub-element Results (EU1–EU6)
+        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+          <thead>
+            <tr>
+              <TH w={60}>EU / P6</TH>
+              <TH>Designation</TH>
+              <TH w={46}>Q Total</TH>
+              <TH w={46}>Rated</TH>
+              <TH w={40}>N/A</TH>
+              <TH w={52}>Points</TH>
+              <TH w={60}>Max Pts</TH>
+              <TH w={70}>EU %</TH>
+              <TH w={50}>Grade</TH>
+            </tr>
+          </thead>
+          <tbody>
+            {euArr.map((d, i) => {
+              const g = euGrade(d.euPct);
+              return (
+                <tr key={d.eu} style={{ background: i % 2 === 0 ? "#f8fafc" : "white" }}>
+                  <td style={{ padding: "6px 10px", fontSize: 11, fontWeight: 700, color: NAVY, borderRight: "1px solid #e2e8f0" }}>{d.eu} / {d.el.code}</td>
+                  <TD>{d.el.name}</TD>
+                  <TD center>{d.questions}</TD>
+                  <TD center>{d.ratedCount}</TD>
+                  <TD center color="#94a3b8">{d.naCount || "—"}</TD>
+                  <TD center bold>{d.maxPoints > 0 ? d.points : "—"}</TD>
+                  <TD center color="#64748b">{d.maxPoints > 0 ? d.maxPoints : "—"}</TD>
+                  <td style={{ padding: "6px 10px", borderRight: "1px solid #e2e8f0" }}>
+                    {d.euPct != null ? (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <div style={{ flex: 1, height: 8, background: "#f1f5f9", borderRadius: 4 }}>
+                          <div style={{ height: 8, width: `${d.euPct}%`, background: GRADE_COLOR[g], borderRadius: 4 }} />
+                        </div>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: GRADE_COLOR[g], minWidth: 34 }}>{d.euPct}%</span>
+                      </div>
+                    ) : <span style={{ color: "#94a3b8", fontSize: 11 }}>—</span>}
+                  </td>
+                  <TD center bold color={GRADE_COLOR[g]}>{g}</TD>
+                </tr>
+              );
+            })}
+            {/* Total row */}
+            <tr style={{ background: NAVY }}>
+              <td style={{ padding: "7px 10px", fontSize: 11, fontWeight: 800, color: "white", borderRight: "1px solid #2d4a7a" }}>EP6</td>
+              <td style={{ padding: "7px 10px", fontSize: 11, fontWeight: 800, color: "white", borderRight: "1px solid #2d4a7a" }}>P6 — Process Element Total</td>
+              <td style={{ padding: "7px 10px", fontSize: 11, fontWeight: 700, color: "white", textAlign: "center", borderRight: "1px solid #2d4a7a" }}>{totQ}</td>
+              <td style={{ padding: "7px 10px", fontSize: 11, fontWeight: 700, color: "white", textAlign: "center", borderRight: "1px solid #2d4a7a" }}>{totRated}</td>
+              <td style={{ padding: "7px 10px", fontSize: 11, color: "#93c5fd", textAlign: "center", borderRight: "1px solid #2d4a7a" }}>{totNA || "—"}</td>
+              <td style={{ padding: "7px 10px", fontSize: 11, fontWeight: 800, color: "white", textAlign: "center", borderRight: "1px solid #2d4a7a" }}>{totPts}</td>
+              <td style={{ padding: "7px 10px", fontSize: 11, color: "#93c5fd", textAlign: "center", borderRight: "1px solid #2d4a7a" }}>{totMax}</td>
+              <td style={{ padding: "7px 10px", borderRight: "1px solid #2d4a7a" }}>
+                {ep6 != null ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div style={{ flex: 1, height: 8, background: "#1e3a5f", borderRadius: 4 }}>
+                      <div style={{ height: 8, width: `${ep6}%`, background: cls.color, borderRadius: 4 }} />
+                    </div>
+                    <span style={{ fontSize: 12, fontWeight: 800, color: cls.color }}>{ep6}%</span>
+                  </div>
+                ) : <span style={{ color: "#475569" }}>—</span>}
+              </td>
+              <td style={{ padding: "7px 10px", fontSize: 13, fontWeight: 900, color: cls.color, textAlign: "center" }}>{cls.grade}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        {/* ── QUESTION RESULTS PER SUB-ELEMENT ── */}
+        <div style={{ fontSize: 13, fontWeight: 800, color: NAVY, marginBottom: 12, paddingBottom: 6, borderBottom: "2px solid " + NAVY }}>
+          Chapter 6 · Question Results by Sub-element
+        </div>
+        {P6.map((el, ei) => (
+          <div key={el.id} style={{ marginBottom: 16 }}>
+            <div style={{ background: BLUE, color: "white", padding: "5px 10px", borderRadius: "4px 4px 0 0", fontSize: 11, fontWeight: 700, display: "flex", justifyContent: "space-between" }}>
+              <span>EU{ei + 1} / {el.code} — {el.name}</span>
+              <span style={{ color: GRADE_COLOR[euGrade(euArr[ei].euPct)] }}>{euArr[ei].euPct != null ? `${euArr[ei].euPct}% · ${euGrade(euArr[ei].euPct)}` : "Not rated"}</span>
+            </div>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr style={{ background: "#f1f5f9" }}>
+                  <th style={{ padding: "5px 8px", fontSize: 10, fontWeight: 700, color: "#64748b", textAlign: "left", width: 55 }}>Q No.</th>
+                  <th style={{ padding: "5px 8px", fontSize: 10, fontWeight: 700, color: "#64748b", textAlign: "left" }}>Question</th>
+                  <th style={{ padding: "5px 8px", fontSize: 10, fontWeight: 700, color: "#64748b", textAlign: "center", width: 55 }}>Rating</th>
+                  <th style={{ padding: "5px 8px", fontSize: 10, fontWeight: 700, color: "#64748b", textAlign: "left", width: 200 }}>Finding / Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {el.qs.map((q, i) => {
+                  const a = ans[`${el.id}_${i}`] || {};
+                  const r = a.rating;
+                  return (
+                    <tr key={q.n} style={{ background: i % 2 === 0 ? "white" : "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "5px 8px", fontSize: 10, fontWeight: 700, color: ACC }}>
+                        {q.n}{q.sp ? <span style={{ color: RD }}> *</span> : ""}
+                      </td>
+                      <td style={{ padding: "5px 8px", fontSize: 10, color: "#334155", lineHeight: 1.4 }}>{q.t}</td>
+                      <td style={{ padding: "5px 8px", textAlign: "center" }}>
+                        {r != null ? (
+                          <span style={{ fontSize: 11, fontWeight: 800, color: r === "N/A" ? "#94a3b8" : rC(r), background: (r === "N/A" ? "#94a3b8" : rC(r)) + "18", padding: "2px 8px", borderRadius: 10 }}>
+                            {r}
+                          </span>
+                        ) : <span style={{ color: "#cbd5e1", fontSize: 10 }}>—</span>}
+                      </td>
+                      <td style={{ padding: "5px 8px", fontSize: 10, color: "#64748b", fontStyle: a.finding ? "normal" : "italic" }}>
+                        {a.finding || "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ))}
+
+        {/* ── SIGNATURES ── */}
+        <div style={{ marginTop: 28, paddingTop: 16, borderTop: "1px solid #e2e8f0", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 24 }}>
+          {["Auditor", "Process Owner / Auditee", "Management Representative"].map(label => (
+            <div key={label}>
+              <div style={{ height: 36, borderBottom: "1px solid #94a3b8", marginBottom: 4 }} />
+              <div style={{ fontSize: 10, color: "#94a3b8" }}>{label}</div>
+              <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 2 }}>Name / Date / Signature</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Action Plan View ───────────────────────────────────────────────────────
+function ActionPlanView({ info, ans, apData, setAP }) {
+  const items = P6.flatMap(el =>
+    el.qs.map((q, i) => {
+      const a = ans[`${el.id}_${i}`] || {};
+      const r = a.rating;
+      if (r == null || r === "N/A" || r === 10) return null;
+      return { key: `${el.id}_${i}`, el, q, rating: r, risk: a.risk || "—", finding: a.finding || "" };
+    }).filter(Boolean)
+  );
+
+  const Inp = ({ k, f, ph, type }) => (
+    <input type={type || "text"} value={apData[k]?.[f] || ""} onChange={e => setAP(k, f, e.target.value)} placeholder={ph}
+      style={{ width: "100%", padding: "4px 6px", border: "1px solid #e2e8f0", borderRadius: 4, fontSize: 11, boxSizing: "border-box", outline: "none", fontFamily: "inherit" }} />
+  );
+
+  return (
+    <div id="vda-actionplan">
+      {/* Header */}
+      <div style={{ background: NAVY, color: "white", padding: "14px 20px", borderRadius: "8px 8px 0 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <div style={{ fontSize: 9, color: "#94a3b8", letterSpacing: 1, textTransform: "uppercase", marginBottom: 2 }}>VDA 6.3 · Action Plan</div>
+          <div style={{ fontSize: 16, fontWeight: 800 }}>{info.process || "Process Audit"}</div>
+        </div>
+        <div style={{ fontSize: 11, color: "#93c5fd" }}>
+          {items.length} open item{items.length !== 1 ? "s" : ""} · Questions rated &lt; 10
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <div style={{ background: "white", border: "1px solid #e2e8f0", borderTop: "none", borderRadius: "0 0 8px 8px", padding: 32, textAlign: "center", color: "#94a3b8" }}>
+          <div style={{ fontSize: 24, marginBottom: 8 }}>✓</div>
+          <div style={{ fontSize: 14 }}>No open action items — all rated questions scored 10 or N/A.</div>
+        </div>
+      ) : (
+        <div style={{ border: "1px solid #e2e8f0", borderTop: "none", borderRadius: "0 0 8px 8px", overflow: "hidden" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ background: "#f1f5f9" }}>
+                {["Q No.", "Sub-el.", "Rating", "Risk", "Question & Finding", "Corrective Action", "Responsible", "Due Date", "Status"].map(h => (
+                  <th key={h} style={{ padding: "8px 10px", fontSize: 10, fontWeight: 700, color: "#64748b", textAlign: "left", borderBottom: "2px solid #e2e8f0", whiteSpace: "nowrap" }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => (
+                <tr key={item.key} style={{ background: idx % 2 === 0 ? "white" : "#f8fafc", borderBottom: "1px solid #e2e8f0", verticalAlign: "top" }}>
+                  <td style={{ padding: "8px 10px", fontSize: 10, fontWeight: 700, color: ACC, whiteSpace: "nowrap" }}>
+                    {item.q.n}{item.q.sp ? <span style={{ color: RD }}> *</span> : ""}
+                  </td>
+                  <td style={{ padding: "8px 10px", fontSize: 10, fontWeight: 700, color: NAVY, whiteSpace: "nowrap" }}>{item.el.code}</td>
+                  <td style={{ padding: "8px 10px", textAlign: "center" }}>
+                    <span style={{ fontSize: 12, fontWeight: 800, color: rC(item.rating) }}>{item.rating}</span>
+                  </td>
+                  <td style={{ padding: "8px 10px" }}>
+                    {item.risk !== "—" && (
+                      <span style={{ fontSize: 9, fontWeight: 700, color: RC[item.risk], background: RC[item.risk] + "20", padding: "2px 6px", borderRadius: 8, whiteSpace: "nowrap" }}>{item.risk}</span>
+                    )}
+                  </td>
+                  <td style={{ padding: "8px 10px", maxWidth: 220 }}>
+                    <div style={{ fontSize: 10, color: "#334155", lineHeight: 1.4, marginBottom: item.finding ? 4 : 0 }}>{item.q.t}</div>
+                    {item.finding && <div style={{ fontSize: 10, color: "#64748b", fontStyle: "italic", paddingLeft: 8, borderLeft: "2px solid #e2e8f0" }}>→ {item.finding}</div>}
+                  </td>
+                  <td style={{ padding: "8px 10px", minWidth: 160 }}>
+                    <textarea value={apData[item.key]?.action || ""} onChange={e => setAP(item.key, "action", e.target.value)}
+                      placeholder="Describe corrective action…" rows={2}
+                      style={{ width: "100%", padding: "4px 6px", border: "1px solid #e2e8f0", borderRadius: 4, fontSize: 10, resize: "vertical", boxSizing: "border-box", fontFamily: "inherit", outline: "none" }} />
+                  </td>
+                  <td style={{ padding: "8px 10px", minWidth: 110 }}><Inp k={item.key} f="responsible" ph="Name…" /></td>
+                  <td style={{ padding: "8px 10px", minWidth: 110 }}><Inp k={item.key} f="dueDate" type="date" /></td>
+                  <td style={{ padding: "8px 10px", minWidth: 110 }}>
+                    <select value={apData[item.key]?.status || "Open"} onChange={e => setAP(item.key, "status", e.target.value)}
+                      style={{ width: "100%", padding: "4px 6px", border: "1px solid #e2e8f0", borderRadius: 4, fontSize: 11, outline: "none", fontFamily: "inherit" }}>
+                      <option>Open</option>
+                      <option>In Progress</option>
+                      <option>Implemented</option>
+                      <option>Verified</option>
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* AP Signatures */}
+          <div style={{ background: "white", padding: "16px 20px 20px", borderTop: "1px solid #e2e8f0", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 24 }}>
+            {["Auditor", "Process Owner / Auditee", "Management Representative"].map(label => (
+              <div key={label}>
+                <div style={{ height: 30, borderBottom: "1px solid #94a3b8", marginBottom: 4 }} />
+                <div style={{ fontSize: 10, color: "#94a3b8" }}>{label} — Name / Date / Signature</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Main App ───────────────────────────────────────────────────────────────
+export default function App() {
+  const [tab, setTab] = useState("setup");
+  const [reportTab, setReportTab] = useState("report");
+  const [info, setInfo] = useState({ process: "", owner: "", auditor: "", date: new Date().toISOString().split("T")[0], ref: "" });
+  const [active, setActive] = useState(null);
+  const [ans, setAns] = useState({});
+  const [apData, setApData] = useState({});
+  const [tooltip, setTooltip] = useState(null);
+  const hideTimer = useRef(null);
+
+  const setA = (k, f, v) => setAns(prev => ({ ...prev, [k]: { ...prev[k], [f]: v } }));
+  const setAP = (k, f, v) => setApData(prev => ({ ...prev, [k]: { ...prev[k], [f]: v } }));
+  const activeEl = P6.find(e => e.id === active);
+
+  // Overall quick stats for topbar badge
+  const totPts = P6.reduce((s, el) => s + calcEUDetails(el.id, ans).points, 0);
+  const totMax = P6.reduce((s, el) => s + calcEUDetails(el.id, ans).maxPoints, 0);
+  const ep6 = totMax > 0 ? Math.round(totPts / totMax * 100) : null;
+  const answeredQ = P6.reduce((a, e) => a + e.qs.filter((_, i) => ans[`${e.id}_${i}`]?.rating != null).length, 0);
+  const totalQ = P6.reduce((a, e) => a + e.qs.length, 0);
+  const radarData = P6.map((e, idx) => ({ subject: `EU${idx + 1}`, A: calcEUDetails(e.id, ans).euPct ?? 0, fullMark: 100 }));
+
+  // Print
+  useEffect(() => {
+    const s = document.createElement("style");
+    s.id = "vda-print";
+    s.textContent = `@media print { .no-print { display: none !important; } body { background: white !important; } }`;
+    document.head.appendChild(s);
+    return () => { const el = document.getElementById("vda-print"); if (el) el.remove(); };
+  }, []);
+
+  const showTip = (e, elId, qIdx, qn) => {
+    clearTimeout(hideTimer.current);
+    const data = REF[elId]?.[qIdx];
+    if (!data) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const tipW = 310, tipH = 420;
+    let x = rect.left - tipW - 12;
+    if (x < 8) x = rect.right + 12;
+    if (x + tipW > window.innerWidth - 8) x = Math.max(8, window.innerWidth - tipW - 8);
+    let y = Math.min(rect.top - 10, window.innerHeight - tipH - 8);
+    setTooltip({ data, x, y: Math.max(60, y), qn });
+  };
+  const hideTip = () => { hideTimer.current = setTimeout(() => setTooltip(null), 120); };
+  const keepTip = () => clearTimeout(hideTimer.current);
+
+  const NavBtn = ({ id, label }) => (
+    <button onClick={() => setTab(id)} className="no-print"
+      style={{ padding: "7px 14px", borderRadius: 5, border: "none", cursor: "pointer", fontSize: 12, background: tab === id ? ACC : "rgba(255,255,255,0.08)", color: tab === id ? "white" : "#94a3b8", fontWeight: tab === id ? 700 : 400 }}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div style={{ fontFamily: "system-ui,'Segoe UI',sans-serif", minHeight: "100vh", background: "#f1f5f9" }}>
+      <Tooltip tip={tooltip} onEnter={keepTip} onLeave={hideTip} />
+
+      {/* Topbar */}
+      <div className="no-print" style={{ background: NAVY, padding: "0 16px", height: 52, display: "flex", alignItems: "center", gap: 8 }}>
+        <div>
+          <span style={{ color: "white", fontWeight: 800, fontSize: 14 }}>VDA 6.3 </span>
+          <span style={{ color: "#475569", fontSize: 11 }}>· P6 Series Production</span>
+        </div>
+        <div style={{ marginLeft: "auto", display: "flex", gap: 4 }}>
+          <NavBtn id="setup" label="⚙ Setup" />
+          <NavBtn id="audit" label="🐢 Audit" />
+          <NavBtn id="results" label="📊 Results" />
+          <NavBtn id="report" label="📄 Report" />
+        </div>
+        {ep6 != null && (
+          <div style={{ background: ep6 >= 90 ? GN : ep6 >= 80 ? WN : RD, borderRadius: 6, padding: "3px 10px", color: "white", fontWeight: 800, fontSize: 14 }}>
+            {ep6}%
+          </div>
+        )}
+      </div>
+
+      {/* ── SETUP ── */}
+      {tab === "setup" && (
+        <div style={{ padding: 24, maxWidth: 560, margin: "24px auto" }}>
+          <div style={{ background: "white", borderRadius: 10, padding: 28, boxShadow: "0 1px 3px #0001" }}>
+            <div style={{ fontSize: 16, fontWeight: 800, color: NAVY, marginBottom: 22 }}>Audit Information</div>
+            {[["process", "Process Name", "e.g. Final Assembly – Cylinder Head", "text"], ["owner", "Process Owner", "Name", "text"], ["auditor", "Auditor", "Name", "text"], ["date", "Audit Date", "", "date"], ["ref", "Customer / Part Reference", "e.g. VW Group · Part No. 02345", "text"]].map(([k, label, ph, type]) => (
+              <div key={k} style={{ marginBottom: 16 }}>
+                <label style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#64748b", marginBottom: 5, textTransform: "uppercase", letterSpacing: 0.4 }}>{label}</label>
+                <input type={type} value={info[k]} onChange={e => setInfo(p => ({ ...p, [k]: e.target.value }))} placeholder={ph}
+                  style={{ width: "100%", padding: "9px 12px", border: "1px solid #e2e8f0", borderRadius: 6, fontSize: 14, boxSizing: "border-box", outline: "none" }} />
+              </div>
+            ))}
+            <button onClick={() => setTab("audit")} style={{ background: ACC, color: "white", border: "none", padding: "10px 28px", borderRadius: 6, cursor: "pointer", fontWeight: 700, fontSize: 14, marginTop: 4 }}>
+              Start Audit →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── AUDIT ── */}
+      {tab === "audit" && (
+        <div style={{ display: "flex", height: "calc(100vh - 52px)" }}>
+          <div className="no-print" style={{ width: 390, background: "#0a1628", flexShrink: 0, overflowY: "auto", padding: "14px 10px 10px" }}>
+            <div style={{ color: "#475569", fontSize: 11, textAlign: "center", fontWeight: 600, marginBottom: 6 }}>{info.process || "Process Audit"} · {answeredQ}/{totalQ} answered</div>
+            <TurtleSVG active={active} onSelect={setActive} ans={ans} />
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "6px 4px 4px" }}>
+              {P6.map((e, idx) => {
+                const d = calcEUDetails(e.id, ans);
+                return (
+                  <div key={e.id} onClick={() => setActive(e.id)}
+                    style={{ cursor: "pointer", padding: "5px 10px", borderRadius: 20, fontSize: 11, background: active === e.id ? ACC : "#1e3a5f", border: `1px solid ${active === e.id ? ACC : "#2d4a7a"}`, color: "white", fontWeight: active === e.id ? 700 : 400 }}>
+                    EU{idx + 1}/{e.code} <span style={{ color: d.euPct != null ? (d.euPct >= 90 ? GN : d.euPct >= 80 ? WN : RD) : "#475569" }}>
+                      {d.euPct != null ? `${d.euPct}%` : `${d.ratedCount}/${e.qs.length}`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ marginTop: 10, padding: "7px 8px 0", borderTop: "1px solid #1e3a5f", fontSize: 10, color: "#334155" }}>
+              <span style={{ color: WN }}>ⓘ</span> Hover over question text for reference (P6.1, P6.2, P6.4)
+            </div>
+          </div>
+          <div style={{ flex: 1, overflowY: "auto", padding: 20, background: "#f8fafc" }}>
+            {!activeEl ? (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%", color: "#94a3b8", textAlign: "center" }}>
+                <div><div style={{ fontSize: 48 }}>🐢</div><div style={{ marginTop: 12, fontSize: 14 }}>Click a segment to begin</div></div>
+              </div>
+            ) : (
+              <>
+                <div style={{ marginBottom: 20 }}>
+                  <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>VDA 6.3 · {activeEl.code}</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: NAVY, marginTop: 2 }}>{activeEl.name}</div>
+                </div>
+                {activeEl.qs.map((q, i) => {
+                  const k = `${activeEl.id}_${i}`;
+                  const a = ans[k] || {};
+                  const hasRef = !!REF[activeEl.id]?.[i];
+                  const bColor = a.rating === "N/A" ? "#94a3b8" : a.rating != null ? rC(a.rating) : "#e2e8f0";
+                  return (
+                    <div key={k} style={{ background: "white", borderRadius: 10, padding: 18, marginBottom: 14, boxShadow: "0 1px 3px #0001", borderLeft: `4px solid ${bColor}` }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+                        <span style={{ fontSize: 11, color: ACC, fontWeight: 700 }}>{q.n}</span>
+                        {q.sp && <span style={{ fontSize: 9, background: "#fee2e2", color: RD, padding: "1px 6px", borderRadius: 10, fontWeight: 700 }}>* Special Risk</span>}
+                        {hasRef && <span style={{ fontSize: 9, color: "#94a3b8", marginLeft: "auto" }}>hover for reference ⓘ</span>}
+                      </div>
+                      <div onMouseEnter={e => showTip(e, activeEl.id, i, q.n)} onMouseLeave={hideTip}
+                        style={{ fontSize: 13, lineHeight: 1.65, color: "#1e293b", marginBottom: 16, cursor: hasRef ? "help" : "default", padding: "4px 0" }}>
+                        {q.t}
+                      </div>
+                      <div style={{ marginBottom: 14 }}>
+                        <div style={{ fontSize: 10, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 7 }}>Rating</div>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                          {RATINGS.map(r => (
+                            <button key={r} onClick={() => setA(k, "rating", r)}
+                              style={{ width: 42, height: 38, borderRadius: 7, cursor: "pointer", border: `2px solid ${a.rating === r ? rC(r) : "#e2e8f0"}`, background: a.rating === r ? rC(r) + "20" : "white", color: a.rating === r ? rC(r) : "#94a3b8", fontWeight: 800, fontSize: 14 }}>
+                              {r}
+                            </button>
+                          ))}
+                          <button onClick={() => setA(k, "rating", "N/A")}
+                            style={{ padding: "0 12px", height: 38, borderRadius: 7, cursor: "pointer", border: `2px solid ${a.rating === "N/A" ? "#64748b" : "#e2e8f0"}`, background: a.rating === "N/A" ? "#64748b22" : "white", color: a.rating === "N/A" ? "#64748b" : "#cbd5e1", fontWeight: a.rating === "N/A" ? 800 : 400, fontSize: 12 }}>
+                            N/A
+                          </button>
+                          <span style={{ fontSize: 10, color: "#cbd5e1", marginLeft: 2 }}>0=not met · 10=fully met</span>
+                        </div>
+                      </div>
+                      {a.rating !== "N/A" && (
+                        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                          <div>
+                            <div style={{ fontSize: 10, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 7 }}>Risk (RBT)</div>
+                            <div style={{ display: "flex", gap: 4 }}>
+                              {RISKS.map(r => (
+                                <button key={r} onClick={() => setA(k, "risk", r)}
+                                  style={{ padding: "4px 9px", borderRadius: 5, fontSize: 11, cursor: "pointer", border: `1.5px solid ${a.risk === r ? RC[r] : "#e2e8f0"}`, background: a.risk === r ? RC[r] + "20" : "white", color: a.risk === r ? RC[r] : "#94a3b8", fontWeight: a.risk === r ? 700 : 400 }}>
+                                  {r}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div style={{ flex: 1, minWidth: 180 }}>
+                            <div style={{ fontSize: 10, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 7 }}>Finding / Note</div>
+                            <textarea value={a.finding || ""} onChange={e => setA(k, "finding", e.target.value)} placeholder="Describe finding or observation..." rows={2}
+                              style={{ width: "100%", padding: "7px 10px", border: "1px solid #e2e8f0", borderRadius: 6, fontSize: 12, resize: "vertical", boxSizing: "border-box", fontFamily: "inherit", outline: "none" }} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── RESULTS ── */}
+      {tab === "results" && (
+        <div style={{ padding: 20, maxWidth: 860, margin: "0 auto" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+            <div style={{ background: "white", borderRadius: 10, padding: 20, boxShadow: "0 1px 3px #0001" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: NAVY, marginBottom: 12 }}>Process Profile (EU1–EU6)</div>
+              <ResponsiveContainer width="100%" height={210}>
+                <RadarChart data={radarData}>
+                  <PolarGrid stroke="#e2e8f0" />
+                  <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: "#334155" }} />
+                  <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+                  <Radar name="Score" dataKey="A" stroke={ACC} fill={ACC} fillOpacity={0.2} strokeWidth={2} />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+            <div style={{ background: "white", borderRadius: 10, padding: 20, boxShadow: "0 1px 3px #0001" }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: NAVY, marginBottom: 16 }}>EU Scores</div>
+              {P6.map((e, idx) => {
+                const d = calcEUDetails(e.id, ans);
+                const g = euGrade(d.euPct);
+                return (
+                  <div key={e.id} style={{ marginBottom: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                      <span><b style={{ color: "#334155" }}>EU{idx + 1}/{e.code}</b> <span style={{ color: "#64748b", fontSize: 11 }}>{e.name}</span></span>
+                      <span style={{ fontWeight: 800, color: GRADE_COLOR[g] }}>{d.euPct != null ? `${d.euPct}% · ${g}` : "—"}</span>
+                    </div>
+                    <div style={{ height: 7, background: "#f1f5f9", borderRadius: 4 }}>
+                      <div style={{ height: 7, width: `${d.euPct ?? 0}%`, background: GRADE_COLOR[g], borderRadius: 4, transition: "width .5s" }} />
+                    </div>
+                  </div>
+                );
+              })}
+              {ep6 != null && (
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: "2px solid " + NAVY, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontWeight: 800, color: NAVY }}>EP6 Overall</span>
+                  <span style={{ fontWeight: 900, fontSize: 18, color: ep6 >= 90 ? GN : ep6 >= 80 ? WN : RD }}>{ep6}% · {ep6 >= 90 ? "A" : ep6 >= 80 ? "B" : "C"}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── REPORT ── */}
+      {tab === "report" && (
+        <div style={{ padding: 20, maxWidth: 900, margin: "0 auto" }}>
+          {/* Sub-tabs */}
+          <div className="no-print" style={{ display: "flex", gap: 8, marginBottom: 16, alignItems: "center" }}>
+            {[["report", "📋 Audit Report (5.5 / 5.6 / Ch. 6)"], ["actionplan", "📝 Action Plan"]].map(([id, label]) => (
+              <button key={id} onClick={() => setReportTab(id)}
+                style={{ padding: "8px 18px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 13, background: reportTab === id ? NAVY : "white", color: reportTab === id ? "white" : "#64748b", fontWeight: reportTab === id ? 700 : 400, boxShadow: "0 1px 3px #0001" }}>
+                {label}
+              </button>
+            ))}
+            <button onClick={() => window.print()}
+              style={{ marginLeft: "auto", padding: "8px 18px", borderRadius: 6, border: "none", cursor: "pointer", fontSize: 13, background: ACC, color: "white", fontWeight: 700, boxShadow: "0 1px 3px #0003" }}>
+              🖨 Print / Export
+            </button>
+          </div>
+          {reportTab === "report" && <ReportView info={info} ans={ans} />}
+          {reportTab === "actionplan" && <ActionPlanView info={info} ans={ans} apData={apData} setAP={setAP} />}
+        </div>
+      )}
+    </div>
+  );
+}
